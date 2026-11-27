@@ -10,14 +10,48 @@ import {
   saveActiveSessionId,
   saveSessions,
 } from './historyStorage.js';
+import {
+  Sparkles,
+  BookOpen,
+  FileText,
+  UploadCloud,
+  Send,
+  Square,
+  Moon,
+  Sun,
+  Plus,
+  Copy,
+  Check,
+  ChevronDown,
+  ChevronUp,
+  Zap,
+  ShieldCheck,
+  Layers,
+  Paperclip,
+  RotateCcw,
+  AlertCircle,
+  Menu,
+} from 'lucide-react';
 
 const API_BASE = 'http://127.0.0.1:8000';
 
-const DOCUMENT_STARTERS = [
-  'Summarize the key ideas in this document',
-  'Explain the main concepts in simple terms',
-  'What examples or details are highlighted in this PDF?',
-  'Create 5 short review questions based on this document',
+const STARTER_CATEGORIES = [
+  {
+    tag: 'Overview',
+    prompt: 'Summarize the core concepts and key takeaways from this document.',
+  },
+  {
+    tag: 'Explanation',
+    prompt: 'Explain the most complex topic in this document in simple step-by-step terms.',
+  },
+  {
+    tag: 'Deep Dive',
+    prompt: 'What specific examples, formulas, or data points are highlighted in this PDF?',
+  },
+  {
+    tag: 'Quiz & Review',
+    prompt: 'Generate 5 review questions with answers based strictly on this document.',
+  },
 ];
 
 function CopyButton({ text }) {
@@ -36,16 +70,25 @@ function CopyButton({ text }) {
   return (
     <button
       type="button"
-      className="message-action-btn"
+      className="msg-action-btn"
       onClick={handleCopy}
       aria-label={copied ? 'Response copied' : 'Copy response'}
     >
-      {copied ? 'Copied' : 'Copy'}
+      {copied ? (
+        <>
+          <Check size={12} style={{ color: 'var(--accent-emerald)' }} /> Copied
+        </>
+      ) : (
+        <>
+          <Copy size={12} /> Copy
+        </>
+      )}
     </button>
   );
 }
 
 function SourcesDisclosure({ sources }) {
+  const [isOpen, setIsOpen] = useState(false);
   if (!sources || sources.length === 0) return null;
 
   const uniquePages = [...new Set(sources.map((src) => src.page))].sort((a, b) => a - b);
@@ -55,23 +98,40 @@ function SourcesDisclosure({ sources }) {
       : `Pages ${uniquePages.join(', ')}`;
 
   return (
-    <details className="sources-disclosure">
-      <summary className="sources-summary">
-        <span>Sources &middot; {pageSummary}</span>
-      </summary>
-      <div className="sources-content">
-        <ul className="sources-list">
+    <div className="sources-box">
+      <button
+        type="button"
+        className="sources-toggle"
+        onClick={() => setIsOpen((prev) => !prev)}
+        aria-expanded={isOpen}
+      >
+        <div className="sources-toggle-left">
+          <BookOpen size={14} style={{ color: 'var(--primary)' }} />
+          <span>
+            Retrieved Sources &middot; <strong>{pageSummary}</strong> ({sources.length} passages)
+          </span>
+        </div>
+        {isOpen ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+      </button>
+
+      {isOpen && (
+        <div className="sources-content">
           {sources.map((src, index) => (
-            <li key={src.id || `${src.page}-${index}`} className="source-item">
-              <div className="source-meta">
-                <span className="source-page">Page {src.page}</span>
+            <div key={src.id || `${src.page}-${index}`} className="source-item">
+              <div className="source-item-meta">
+                <span className="source-page-badge">Page {src.page}</span>
+                {typeof src.score === 'number' && (
+                  <span className="source-score" title="MS-MARCO Cross-Encoder Logit Score">
+                    Rerank Score: {src.score > 0 ? `+${src.score}` : src.score}
+                  </span>
+                )}
               </div>
-              <p className="source-excerpt">{src.excerpt}</p>
-            </li>
+              <p className="source-excerpt">&ldquo;{src.excerpt}&rdquo;</p>
+            </div>
           ))}
-        </ul>
-      </div>
-    </details>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -103,25 +163,51 @@ export default function App() {
   const [input, setInput] = useState('');
   const [isLoading, setIsLoading] = useState(false);
 
+  // Document state
   const [documentInfo, setDocumentInfo] = useState(null);
   const [hasSamplePdf, setHasSamplePdf] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
   const [docError, setDocError] = useState('');
   const [isDraggingFile, setIsDraggingFile] = useState(false);
+  const [backendOnline, setBackendOnline] = useState(false);
 
+  // UI Drawer / Modal states
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [isEvalOpen, setIsEvalOpen] = useState(false);
   const [isMobileLayout, setIsMobileLayout] = useState(() =>
     typeof window !== 'undefined' ? window.matchMedia('(max-width: 899px)').matches : false
   );
 
+  // Theme state: dark / light
+  const [theme, setTheme] = useState(() => {
+    if (typeof window !== 'undefined') {
+      const saved = localStorage.getItem('ai-tutor.theme');
+      if (saved) return saved;
+      return window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+    }
+    return 'dark';
+  });
+
   const formRef = useRef(null);
   const inputRef = useRef(null);
   const fileInputRef = useRef(null);
-  const historyBtnRef = useRef(null);
   const workspaceRef = useRef(null);
   const messagesEndRef = useRef(null);
   const abortControllerRef = useRef(null);
+
+  // Sync theme
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme);
+    try {
+      localStorage.setItem('ai-tutor.theme', theme);
+    } catch {
+      // Ignore storage errors
+    }
+  }, [theme]);
+
+  const toggleTheme = () => {
+    setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
+  };
 
   useEffect(() => {
     const mq = window.matchMedia('(max-width: 899px)');
@@ -138,35 +224,38 @@ export default function App() {
     saveActiveSessionId(activeSessionId);
   }, [activeSessionId]);
 
-  useEffect(() => {
-    if (workspaceRef.current) {
-      workspaceRef.current.inert = isHistoryOpen && isMobileLayout;
-    }
-  }, [isHistoryOpen, isMobileLayout]);
-
-  useEffect(() => {
-    let cancelled = false;
+  // Check backend & fetch document metadata
+  const checkBackend = useCallback(() => {
     fetch(`${API_BASE}/documents`)
-      .then((res) => (res.ok ? res.json() : null))
+      .then((res) => {
+        if (res.ok) {
+          setBackendOnline(true);
+          return res.json();
+        }
+        setBackendOnline(false);
+        return null;
+      })
       .then((data) => {
-        if (!cancelled && data) {
+        if (data) {
           setDocumentInfo(data.document || null);
           setHasSamplePdf(Boolean(data.has_sample_pdf));
         }
       })
       .catch(() => {
-        // Backend may still be starting; errors surface on action
+        setBackendOnline(false);
       });
-    return () => {
-      cancelled = true;
-    };
   }, []);
 
   useEffect(() => {
+    checkBackend();
+    const interval = setInterval(checkBackend, 15000);
+    return () => clearInterval(interval);
+  }, [checkBackend]);
+
+  useEffect(() => {
     if (messages.length === 0 && !isLoading) return;
-    const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     messagesEndRef.current?.scrollIntoView({
-      behavior: prefersReducedMotion ? 'auto' : 'smooth',
+      behavior: 'smooth',
       block: 'end',
     });
   }, [messages, isLoading]);
@@ -208,7 +297,7 @@ export default function App() {
     setDocError('');
 
     if (!file.name.toLowerCase().endsWith('.pdf')) {
-      setDocError('Please select a PDF file (.pdf).');
+      setDocError('Please select a valid PDF file (.pdf).');
       return;
     }
 
@@ -226,6 +315,7 @@ export default function App() {
         throw new Error(data.detail || 'Could not index the selected PDF.');
       }
       setDocumentInfo(data.document || null);
+      setBackendOnline(true);
       inputRef.current?.focus();
     } catch (error) {
       const message =
@@ -255,6 +345,7 @@ export default function App() {
         throw new Error(data.detail || 'Could not index sample.pdf.');
       }
       setDocumentInfo(data.document || null);
+      setBackendOnline(true);
       inputRef.current?.focus();
     } catch (error) {
       setDocError(error.message);
@@ -325,6 +416,7 @@ export default function App() {
       if (data.document) {
         setDocumentInfo(data.document);
       }
+      setBackendOnline(true);
 
       const aiMessage = {
         id: createSessionId(),
@@ -369,10 +461,7 @@ export default function App() {
   const handleKeyDown = (e) => {
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
-      // Block premature submission while IME composition is active (including Safari keyCode 229)
-      if (e.isComposing || e.keyCode === 229) {
-        return;
-      }
+      if (e.isComposing || e.keyCode === 229) return;
       formRef.current?.requestSubmit();
     }
   };
@@ -434,16 +523,8 @@ export default function App() {
     setInput('');
     if (isMobileLayout) {
       setIsHistoryOpen(false);
-      historyBtnRef.current?.focus();
     }
   };
-
-  const handleCloseHistory = useCallback(() => {
-    setIsHistoryOpen(false);
-    if (isMobileLayout) {
-      historyBtnRef.current?.focus();
-    }
-  }, [isMobileLayout]);
 
   const handleDrop = (e) => {
     e.preventDefault();
@@ -458,6 +539,17 @@ export default function App() {
 
   return (
     <div className="app-layout">
+      {/* Hidden File Input */}
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="application/pdf,.pdf"
+        className="visually-hidden"
+        onChange={(e) => handleUploadFile(e.target.files?.[0])}
+        disabled={isUploading}
+      />
+
+      {/* History Sidebar */}
       <HistoryDrawer
         isOpen={isHistoryOpen}
         isMobileLayout={isMobileLayout}
@@ -467,157 +559,173 @@ export default function App() {
         onNewSession={handleNewSession}
         onDeleteSession={handleDeleteSession}
         onClearAll={handleClearAllHistory}
-        onClose={handleCloseHistory}
+        onClose={() => setIsHistoryOpen(false)}
       />
 
+      {/* Main App Shell */}
       <div ref={workspaceRef} className="app-shell">
+        {/* Top Navbar */}
         <header className="topbar">
           <div className="topbar-inner">
             <div className="topbar-left">
               <button
-                ref={historyBtnRef}
                 type="button"
-                className="history-toggle-btn"
-                aria-expanded={isHistoryOpen}
-                aria-controls="chat-history-panel"
+                className="btn-icon"
                 onClick={() => setIsHistoryOpen((prev) => !prev)}
+                title="Toggle Chat History"
+                aria-label="Toggle Chat History"
               >
-                <svg aria-hidden="true" viewBox="0 0 20 20" fill="none" className="icon-sm">
-                  <path
-                    d="M3.5 5.5h13M3.5 10h13M3.5 14.5h8.5"
-                    stroke="currentColor"
-                    strokeWidth="1.5"
-                    strokeLinecap="round"
-                  />
-                </svg>
-                <span>History</span>
-                {sessions.length > 0 && (
-                  <span className="history-count">{sessions.length}</span>
-                )}
+                <Menu size={18} />
               </button>
 
-              <div className="brand">
-                <h1 className="brand-title">Tutor</h1>
-                <span className="brand-divider" aria-hidden="true">/</span>
-                <p className="brand-subtitle">Document-grounded study assistant</p>
+              <div className="brand-wrapper">
+                <div className="brand-icon-box">
+                  <Sparkles size={18} />
+                </div>
+                <div className="brand-text">
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                    <span className="brand-title">DocuMind</span>
+                    <span className="brand-badge">RAG Tutor</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Status Indicator */}
+              <div
+                className={`connection-badge ${backendOnline ? 'is-online' : 'is-offline'}`}
+                title={backendOnline ? 'FastAPI Backend Online' : 'FastAPI Backend Offline'}
+              >
+                <span className="connection-dot" />
+                <span>{backendOnline ? 'API Active' : 'Offline'}</span>
               </div>
             </div>
 
-            <div className="topbar-actions">
-              <button
-                type="button"
-                className="new-session-btn"
-                onClick={() => setIsEvalOpen(true)}
-                disabled={!documentInfo || isUploading}
-              >
-                Evaluate
-              </button>
-              <button
-                type="button"
-                className="new-session-btn"
-                onClick={handleNewSession}
-                disabled={!hasMessages && !isLoading}
-              >
-                New session
-              </button>
-            </div>
-          </div>
-
-          <div className="doc-bar">
-            <div className="doc-bar-inner">
-              <input
-                ref={fileInputRef}
-                id="pdf-upload-input"
-                type="file"
-                accept="application/pdf,.pdf"
-                className="visually-hidden"
-                onChange={(e) => handleUploadFile(e.target.files?.[0])}
-                disabled={isUploading}
-              />
-
-              {isUploading ? (
-                <div className="doc-status" role="progressbar" aria-label="Indexing PDF">
-                  <span className="doc-status-text">Indexing PDF with embeddings&hellip;</span>
-                </div>
-              ) : documentInfo ? (
-                <div className="doc-active">
-                  <div className="doc-info">
-                    <span className="doc-name">{documentInfo.filename}</span>
-                    <span className="doc-meta">
-                      {documentInfo.page_count ? `${documentInfo.page_count} pages` : ''}
-                      {documentInfo.page_count && documentInfo.chunk_count ? ' · ' : ''}
-                      {documentInfo.chunk_count ? `${documentInfo.chunk_count} chunks` : ''}
-                    </span>
-                  </div>
-                  <div className="doc-actions">
-                    <button
-                      type="button"
-                      className="doc-action-btn"
-                      onClick={() => fileInputRef.current?.click()}
-                    >
-                      Replace PDF
-                    </button>
-                    <button
-                      type="button"
-                      className="doc-action-btn muted"
-                      onClick={handleRemoveDocument}
-                    >
-                      Remove
-                    </button>
-                  </div>
+            {/* Active Document Indicator in Center */}
+            <div className="topbar-center">
+              {documentInfo ? (
+                <div className="header-doc-pill" title={documentInfo.filename}>
+                  <FileText size={14} style={{ color: 'var(--primary)' }} />
+                  <span className="header-doc-name">{documentInfo.filename}</span>
+                  <span className="header-doc-tag">
+                    {documentInfo.page_count ? `${documentInfo.page_count}p` : ''}
+                    {documentInfo.chunk_count ? ` · ${documentInfo.chunk_count} chunks` : ''}
+                  </span>
                 </div>
               ) : (
-                <div className="doc-empty-bar">
-                  <span className="doc-empty-label">No PDF indexed</span>
-                  <div className="doc-actions">
-                    {hasSamplePdf && (
-                      <button
-                        type="button"
-                        className="doc-action-btn"
-                        onClick={handleIndexSample}
-                      >
-                        Load sample.pdf
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      className="doc-action-btn"
-                      onClick={() => fileInputRef.current?.click()}
-                    >
-                      Upload PDF
-                    </button>
-                  </div>
+                <div
+                  className="header-doc-pill"
+                  style={{ opacity: 0.75, cursor: 'pointer' }}
+                  onClick={() => fileInputRef.current?.click()}
+                >
+                  <UploadCloud size={14} />
+                  <span>No PDF active &middot; Click to upload</span>
                 </div>
               )}
             </div>
 
-            {docError && (
-              <div className="doc-error-banner" role="alert">
-                <span>{docError}</span>
-                <button
-                  type="button"
-                  className="doc-error-dismiss"
-                  onClick={() => setDocError('')}
-                  aria-label="Dismiss error"
-                >
-                  Dismiss
-                </button>
-              </div>
-            )}
+            {/* Right Topbar Actions */}
+            <div className="topbar-actions">
+              <button
+                type="button"
+                className="btn btn-ghost"
+                onClick={() => setIsEvalOpen(true)}
+                disabled={!documentInfo || isUploading}
+                title="Evaluate Hit Rate@K Retrieval"
+              >
+                <Layers size={15} />
+                <span>Evaluate</span>
+              </button>
+
+              <button
+                type="button"
+                className="btn-icon"
+                onClick={toggleTheme}
+                title={`Switch to ${theme === 'dark' ? 'Light' : 'Dark'} mode`}
+                aria-label="Toggle color theme"
+              >
+                {theme === 'dark' ? <Sun size={17} /> : <Moon size={17} />}
+              </button>
+
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={handleNewSession}
+                disabled={!hasMessages && !isLoading}
+                title="Start a new chat session"
+              >
+                <Plus size={15} />
+                <span>New Chat</span>
+              </button>
+            </div>
           </div>
+
+          {/* Document Ribbon / Quick Action Strip */}
+          {documentInfo && (
+            <div className="doc-banner">
+              <div className="doc-banner-inner">
+                <div className="doc-banner-info">
+                  <span className="doc-badge-pill">
+                    <FileText size={12} /> Active PDF
+                  </span>
+                  <span style={{ fontWeight: 600, color: 'var(--text-main)' }}>
+                    {documentInfo.filename}
+                  </span>
+                  <span style={{ color: 'var(--text-faint)', fontSize: '0.75rem' }}>
+                    ({documentInfo.page_count || '?'} pages &bull; {documentInfo.chunk_count || '?'} chunks indexed)
+                  </span>
+                </div>
+
+                <div className="doc-banner-actions">
+                  <button
+                    type="button"
+                    className="banner-action-link"
+                    onClick={() => fileInputRef.current?.click()}
+                    disabled={isUploading}
+                  >
+                    Replace PDF
+                  </button>
+                  <button
+                    type="button"
+                    className="banner-action-link danger"
+                    onClick={handleRemoveDocument}
+                    disabled={isUploading}
+                  >
+                    Remove
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {docError && (
+            <div className="error-banner" role="alert">
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                <AlertCircle size={15} />
+                <span>{docError}</span>
+              </div>
+              <button type="button" onClick={() => setDocError('')}>
+                Dismiss
+              </button>
+            </div>
+          )}
         </header>
 
+        {/* Chat Scroll Viewport */}
         <main className="thread-viewport" aria-label="Study conversation">
           <div className="thread-column">
             {!hasMessages ? (
               !documentInfo ? (
-                <section className="empty-state" aria-labelledby="empty-heading">
-                  <h2 id="empty-heading" className="empty-heading">
-                    Study directly from your PDF
-                  </h2>
-                  <p className="empty-description">
-                    Upload a text-based PDF to index it into ChromaDB and ask questions grounded
-                    strictly in its pages with Cross-Encoder reranking and source citations.
+                /* Empty state: No Document Uploaded */
+                <section className="empty-state">
+                  <div className="hero-pill">
+                    <Zap size={13} />
+                    <span>Cross-Encoder Reranked &bull; Zero Hallucination</span>
+                  </div>
+
+                  <h1 className="hero-title">Grounded AI PDF Study Tutor</h1>
+                  <p className="hero-subtitle">
+                    Upload any textbook, lecture slides, or technical report. Ask questions and
+                    receive accurate, clear explanations with exact source page citations.
                   </p>
 
                   <div
@@ -628,24 +736,31 @@ export default function App() {
                     }}
                     onDragLeave={() => setIsDraggingFile(false)}
                     onDrop={handleDrop}
+                    onClick={() => fileInputRef.current?.click()}
                   >
-                    <p className="dropzone-title">
-                      Drop a PDF here, or select a file from your computer
-                    </p>
-                    <p className="dropzone-note">Text-based PDFs up to 25 MB</p>
-                    <div className="dropzone-actions">
+                    <div className="dropzone-icon-box">
+                      <UploadCloud size={28} />
+                    </div>
+                    <div className="dropzone-title">
+                      {isUploading ? 'Indexing PDF embeddings...' : 'Click to upload or drag & drop a PDF'}
+                    </div>
+                    <div className="dropzone-note">
+                      Supports research papers, textbooks, and notes up to 25 MB
+                    </div>
+
+                    <div className="dropzone-buttons" onClick={(e) => e.stopPropagation()}>
                       <button
                         type="button"
-                        className="dropzone-btn"
+                        className="btn btn-primary"
                         onClick={() => fileInputRef.current?.click()}
                         disabled={isUploading}
                       >
-                        Choose PDF
+                        <FileText size={14} /> Choose PDF File
                       </button>
                       {hasSamplePdf && (
                         <button
                           type="button"
-                          className="dropzone-btn secondary"
+                          className="btn btn-ghost"
                           onClick={handleIndexSample}
                           disabled={isUploading}
                         >
@@ -654,156 +769,259 @@ export default function App() {
                       )}
                     </div>
                   </div>
+
+                  {/* 3 Core Value Props */}
+                  <div className="features-grid">
+                    <div className="feature-card">
+                      <div className="feature-icon-wrap">
+                        <Zap size={16} />
+                      </div>
+                      <h3>MS-MARCO Reranking</h3>
+                      <p>
+                        Dual-stage neural retrieval pairs ChromaDB vectors with Cross-Encoder reranking
+                        for top-tier precision.
+                      </p>
+                    </div>
+
+                    <div className="feature-card">
+                      <div className="feature-icon-wrap">
+                        <ShieldCheck size={16} />
+                      </div>
+                      <h3>Strict Grounding</h3>
+                      <p>
+                        Zero hallucinations. The tutor strictly relies on verified context from your
+                        uploaded pages.
+                      </p>
+                    </div>
+
+                    <div className="feature-card">
+                      <div className="feature-icon-wrap">
+                        <BookOpen size={16} />
+                      </div>
+                      <h3>Interactive Citations</h3>
+                      <p>
+                        Every answer quotes verbatim excerpts and highlights the exact page numbers
+                        it referenced.
+                      </p>
+                    </div>
+                  </div>
                 </section>
               ) : (
-                <section className="empty-state" aria-labelledby="empty-heading">
-                  <h2 id="empty-heading" className="empty-heading">
-                    Ask anything about {documentInfo.filename}
-                  </h2>
-                  <p className="empty-description">
-                    Answers are grounded in retrieved passages from your PDF and include page
-                    citations.
-                  </p>
+                /* Empty state: Document is ready, suggest questions */
+                <section className="empty-state">
+                  <div className="doc-ready-card">
+                    <div className="doc-ready-left">
+                      <div className="doc-file-icon">
+                        <FileText size={24} />
+                      </div>
+                      <div>
+                        <div className="doc-ready-title">{documentInfo.filename}</div>
+                        <div className="doc-ready-meta">
+                          {documentInfo.page_count} Pages &bull; {documentInfo.chunk_count} Semantic Chunks Ready
+                        </div>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      className="btn btn-ghost"
+                      onClick={() => fileInputRef.current?.click()}
+                    >
+                      Change PDF
+                    </button>
+                  </div>
 
-                  <div className="starter-section">
-                    <p className="starter-label" id="starter-list-label">
-                      Suggested questions
-                    </p>
-                    <ul className="starter-list" aria-labelledby="starter-list-label">
-                      {DOCUMENT_STARTERS.map((prompt) => (
-                        <li key={prompt}>
-                          <button
-                            type="button"
-                            className="starter-btn"
-                            onClick={() => sendMessage(prompt, [], activeSessionId)}
-                            disabled={isLoading || isUploading}
-                          >
-                            <span className="starter-text">{prompt}</span>
-                            <span className="starter-arrow" aria-hidden="true">
-                              &rarr;
-                            </span>
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
+                  <div style={{ textAlign: 'left', width: '100%', maxWidth: '44rem', marginBottom: '0.75rem' }}>
+                    <span style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-muted)' }}>
+                      Suggested study prompts:
+                    </span>
+                  </div>
+
+                  <div className="starters-grid">
+                    {STARTER_CATEGORIES.map((item) => (
+                      <button
+                        key={item.tag}
+                        type="button"
+                        className="starter-btn"
+                        onClick={() => sendMessage(item.prompt, [], activeSessionId)}
+                        disabled={isLoading || isUploading}
+                      >
+                        <div className="starter-btn-inner">
+                          <span className="starter-tag">{item.tag}</span>
+                          <span className="starter-prompt">{item.prompt}</span>
+                        </div>
+                        <span className="starter-arrow">&rarr;</span>
+                      </button>
+                    ))}
                   </div>
                 </section>
               )
             ) : (
-              <div className="messages-list" role="log" aria-live="polite" aria-relevant="additions">
+              /* Message Thread */
+              <div className="messages-list" role="log" aria-live="polite">
                 {messages.map((msg) =>
                   msg.sender === 'user' ? (
                     <article key={msg.id} className="turn turn-user">
-                      <div className="user-bubble">
-                        <span className="visually-hidden">You asked: </span>
-                        <p className="user-text">{msg.text}</p>
+                      <div className="turn-user-inner">
+                        <div className="avatar avatar-user">
+                          <span>You</span>
+                        </div>
+                        <div className="user-bubble">
+                          <p>{msg.text}</p>
+                        </div>
                       </div>
                     </article>
                   ) : (
-                    <article
-                      key={msg.id}
-                      className={`turn turn-ai ${msg.isError ? 'turn-error' : ''}`}
-                    >
-                      <div className="turn-header">
-                        <span className="turn-role">{msg.isError ? 'Connection issue' : 'Tutor'}</span>
-                        {!msg.isError && <CopyButton text={msg.text} />}
-                      </div>
+                    <article key={msg.id} className="turn turn-ai">
+                      <div className="turn-ai-inner">
+                        <div className="avatar avatar-ai">
+                          <Sparkles size={16} />
+                        </div>
+                        <div className="ai-content-box">
+                          <div className="ai-header">
+                            <span className="ai-role-title">
+                              {msg.isError ? 'Connection Issue' : 'DocuMind Tutor'}
+                            </span>
+                            {!msg.isError && <CopyButton text={msg.text} />}
+                          </div>
 
-                      {msg.isError ? (
-                        <div className="error-panel" role="alert">
-                          <p>{msg.text}</p>
-                          {msg.failedPrompt && (
-                            <button
-                              type="button"
-                              className="retry-btn"
-                              onClick={() => handleRetry(msg.id, msg.failedPrompt)}
-                              disabled={isLoading}
+                          {msg.isError ? (
+                            <div
+                              style={{
+                                padding: '1rem',
+                                borderRadius: '0.75rem',
+                                background: 'var(--error-bg)',
+                                border: '1px solid var(--error-border)',
+                                color: 'var(--error-text)',
+                                fontSize: '0.875rem',
+                                display: 'flex',
+                                flexDirection: 'column',
+                                gap: '0.65rem',
+                              }}
                             >
-                              Try again
-                            </button>
+                              <p>{msg.text}</p>
+                              {msg.failedPrompt && (
+                                <button
+                                  type="button"
+                                  className="btn btn-ghost"
+                                  style={{
+                                    width: 'fit-content',
+                                    borderColor: 'var(--error-border)',
+                                    color: 'var(--error-text)',
+                                  }}
+                                  onClick={() => handleRetry(msg.id, msg.failedPrompt)}
+                                  disabled={isLoading}
+                                >
+                                  <RotateCcw size={13} /> Try Again
+                                </button>
+                              )}
+                            </div>
+                          ) : (
+                            <>
+                              <MessageContent text={msg.text} />
+                              <SourcesDisclosure sources={msg.sources} />
+                            </>
                           )}
                         </div>
-                      ) : (
-                        <>
-                          <MessageContent text={msg.text} />
-                          <SourcesDisclosure sources={msg.sources} />
-                        </>
-                      )}
+                      </div>
                     </article>
                   )
                 )}
 
+                {/* Animated Thinking Indicator */}
                 {isLoading && (
-                  <div
-                    className="turn turn-ai turn-loading"
-                    role="progressbar"
-                    aria-label="Searching document and preparing explanation"
-                  >
-                    <div className="turn-header">
-                      <span className="turn-role">Tutor</span>
-                    </div>
-                    <div className="thinking-indicator">
-                      <span className="thinking-dots" aria-hidden="true">
-                        <span />
-                        <span />
-                        <span />
-                      </span>
-                      <span className="thinking-label">Searching document</span>
+                  <div className="turn turn-ai">
+                    <div className="turn-ai-inner">
+                      <div className="avatar avatar-ai">
+                        <Sparkles size={16} />
+                      </div>
+                      <div className="thinking-box">
+                        <div className="thinking-dots">
+                          <span />
+                          <span />
+                          <span />
+                        </div>
+                        <span className="thinking-text">
+                          Retrieving chunks &bull; Reranking with Cross-Encoder &bull; Synthesizing answer...
+                        </span>
+                      </div>
                     </div>
                   </div>
                 )}
 
-                <div ref={messagesEndRef} className="scroll-anchor" />
+                <div ref={messagesEndRef} style={{ height: '1px' }} />
               </div>
             )}
           </div>
         </main>
 
+        {/* Floating Composer Island */}
         <footer className="composer-dock">
           <div className="composer-column">
-            <form ref={formRef} className="composer-form" onSubmit={handleSubmit}>
-              <label htmlFor="chat-input" className="visually-hidden">
-                Ask a question
-              </label>
-              <div className="composer-field" data-replicated-value={input}>
-                <textarea
-                  ref={inputRef}
-                  id="chat-input"
-                  rows={1}
-                  value={input}
-                  onChange={(e) => setInput(e.target.value)}
-                  onKeyDown={handleKeyDown}
-                  placeholder={
-                    documentInfo
-                      ? `Ask about ${documentInfo.filename}...`
-                      : 'Upload a PDF above, then ask a question...'
-                  }
-                  disabled={isLoading || isUploading}
-                />
-              </div>
+            <form ref={formRef} className="composer-shell" onSubmit={handleSubmit}>
               <button
-                type="submit"
-                className="send-btn"
-                disabled={isLoading || isUploading || !input.trim()}
-                aria-label="Send question"
+                type="button"
+                className="composer-attach-btn"
+                onClick={() => fileInputRef.current?.click()}
+                title={documentInfo ? `Current PDF: ${documentInfo.filename} (Click to replace)` : 'Upload PDF'}
+                disabled={isUploading}
               >
-                <svg aria-hidden="true" viewBox="0 0 20 20" fill="none" className="send-icon">
-                  <path
-                    d="M10 15V5m0 0L5.5 9.5M10 5l4.5 4.5"
-                    stroke="currentColor"
-                    strokeWidth="1.75"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  />
-                </svg>
+                <Paperclip size={18} />
               </button>
+
+              <textarea
+                ref={inputRef}
+                rows={1}
+                className="composer-textarea"
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                onKeyDown={handleKeyDown}
+                placeholder={
+                  documentInfo
+                    ? `Ask about ${documentInfo.filename}...`
+                    : 'Upload a PDF to begin asking questions...'
+                }
+                disabled={isLoading || isUploading}
+              />
+
+              <div className="composer-actions-right">
+                {isLoading ? (
+                  <button
+                    type="button"
+                    className="composer-stop-btn"
+                    onClick={abortInFlight}
+                    title="Stop generation"
+                  >
+                    <Square size={14} fill="currentColor" />
+                  </button>
+                ) : (
+                  <button
+                    type="submit"
+                    className="composer-send-btn"
+                    disabled={isLoading || isUploading || !input.trim()}
+                    title="Send message"
+                  >
+                    <Send size={15} />
+                  </button>
+                )}
+              </div>
             </form>
-            <p className="composer-hint">
-              <kbd>Enter</kbd> to send &middot; <kbd>Shift</kbd> + <kbd>Enter</kbd> for a new line
-            </p>
+
+            <div className="composer-hint">
+              {documentInfo ? (
+                <span>
+                  Grounded in <strong>{documentInfo.filename}</strong> &middot; <kbd>Enter</kbd> to send &middot; <kbd>Shift+Enter</kbd> for new line
+                </span>
+              ) : (
+                <span>
+                  Upload a PDF document above to enable grounded RAG answering.
+                </span>
+              )}
+            </div>
           </div>
         </footer>
       </div>
+
+      {/* RAG Evaluation Modal */}
       <EvaluationModal
         isOpen={isEvalOpen}
         onClose={() => setIsEvalOpen(false)}

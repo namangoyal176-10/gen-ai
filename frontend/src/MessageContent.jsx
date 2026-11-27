@@ -1,4 +1,5 @@
 import { Fragment, useState } from 'react';
+import { Copy, Check, Code } from 'lucide-react';
 
 function renderInline(text) {
   // Split inline code first so markdown markers inside backticks stay literal
@@ -33,6 +34,7 @@ function renderInline(text) {
                 href={linkMatch[2]}
                 target="_blank"
                 rel="noopener noreferrer"
+                style={{ color: 'var(--primary)', textDecoration: 'underline' }}
               >
                 {linkMatch[1]}
               </a>
@@ -54,21 +56,31 @@ function CodeBlock({ language, code }) {
       setCopied(true);
       setTimeout(() => setCopied(false), 1600);
     } catch {
-      // Clipboard may be unavailable in insecure contexts
+      // Clipboard unavailable
     }
   };
 
   return (
     <div className="code-block">
       <div className="code-block-header">
-        <span className="code-lang">{language || 'text'}</span>
+        <span style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+          <Code size={13} /> {language || 'code'}
+        </span>
         <button
           type="button"
-          className="code-copy-btn"
           onClick={handleCopy}
+          className="msg-action-btn"
           aria-label={copied ? 'Code copied' : 'Copy code'}
         >
-          {copied ? 'Copied' : 'Copy'}
+          {copied ? (
+            <>
+              <Check size={12} style={{ color: 'var(--accent-emerald)' }} /> Copied!
+            </>
+          ) : (
+            <>
+              <Copy size={12} /> Copy
+            </>
+          )}
         </button>
       </div>
       <pre>
@@ -159,7 +171,7 @@ function parseBlocks(text) {
       continue;
     }
 
-    // Paragraph (collect consecutive plain lines)
+    // Paragraph
     const paraLines = [];
     while (
       i < lines.length &&
@@ -185,7 +197,6 @@ export default function MessageContent({ text }) {
           case 'code':
             return <CodeBlock key={idx} language={block.language} code={block.code} />;
           case 'heading': {
-            // Keep <h1> and <h2> reserved for page/section structure
             const Tag = block.level <= 2 ? 'h3' : 'h4';
             return <Tag key={idx}>{renderInline(block.content)}</Tag>;
           }
@@ -208,7 +219,7 @@ export default function MessageContent({ text }) {
               </ol>
             );
           case 'hr':
-            return <hr key={idx} />;
+            return <hr key={idx} style={{ borderColor: 'var(--border-subtle)', margin: '0.75rem 0' }} />;
           case 'paragraph':
           default: {
             const lines = block.content.split('\n');
@@ -228,4 +239,3 @@ export default function MessageContent({ text }) {
     </div>
   );
 }
-

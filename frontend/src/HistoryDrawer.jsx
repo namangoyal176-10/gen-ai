@@ -1,5 +1,14 @@
-import { useEffect, useRef, useState } from 'react';
+import { useState, useMemo, useEffect, useRef } from 'react';
 import { groupSessionsByRecency } from './historyStorage.js';
+import {
+  Plus,
+  X,
+  Search,
+  MessageSquare,
+  Trash2,
+  AlertTriangle,
+  History,
+} from 'lucide-react';
 
 export default function HistoryDrawer({
   isOpen,
@@ -12,6 +21,7 @@ export default function HistoryDrawer({
   onClearAll,
   onClose,
 }) {
+  const [searchQuery, setSearchQuery] = useState('');
   const [confirmClearAll, setConfirmClearAll] = useState(false);
   const closeBtnRef = useRef(null);
 
@@ -39,11 +49,23 @@ export default function HistoryDrawer({
     return () => document.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, isMobileLayout, onClose]);
 
-  const grouped = groupSessionsByRecency(sessions);
+  const filteredSessions = useMemo(() => {
+    if (!searchQuery.trim()) return sessions;
+    const q = searchQuery.toLowerCase();
+    return sessions.filter(
+      (s) =>
+        s.title.toLowerCase().includes(q) ||
+        s.messages?.some((m) => m.text.toLowerCase().includes(q))
+    );
+  }, [sessions, searchQuery]);
+
+  const grouped = groupSessionsByRecency(filteredSessions);
+
+  if (!isOpen) return null;
 
   return (
     <>
-      {isOpen && isMobileLayout && (
+      {isMobileLayout && (
         <div
           className="history-backdrop"
           aria-hidden="true"
@@ -53,115 +75,142 @@ export default function HistoryDrawer({
 
       <aside
         id="chat-history-panel"
-        className={`history-panel ${isOpen ? 'is-open' : ''}`}
-        role={isMobileLayout && isOpen ? 'dialog' : undefined}
-        aria-modal={isMobileLayout && isOpen ? 'true' : undefined}
+        className="history-panel"
+        role={isMobileLayout ? 'dialog' : undefined}
+        aria-modal={isMobileLayout ? 'true' : undefined}
         aria-label="Chat history"
-        hidden={!isOpen}
       >
         <div className="history-header">
-          <h2 className="history-title">History</h2>
-          <div className="history-header-actions">
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+            <History size={18} style={{ color: 'var(--primary)' }} />
+            <h2 className="history-title">Chat History</h2>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
             <button
               type="button"
-              className="history-icon-btn"
+              className="btn btn-primary"
+              style={{ padding: '0.35rem 0.65rem', fontSize: '0.78rem' }}
               onClick={() => {
                 setConfirmClearAll(false);
                 onNewSession();
               }}
-              aria-label="Start new session"
+              title="Start a new chat"
             >
-              + New
+              <Plus size={14} />
+              <span>New</span>
             </button>
-            <button
-              ref={closeBtnRef}
-              type="button"
-              className="history-close-btn"
-              onClick={handleClose}
-              aria-label="Close history"
-            >
-              <svg aria-hidden="true" viewBox="0 0 20 20" fill="none" className="icon-sm">
-                <path
-                  d="M5.5 5.5l9 9m0-9l-9 9"
-                  stroke="currentColor"
-                  strokeWidth="1.6"
-                  strokeLinecap="round"
-                />
-              </svg>
-            </button>
+            {isMobileLayout && (
+              <button
+                ref={closeBtnRef}
+                type="button"
+                className="btn-icon"
+                onClick={handleClose}
+                aria-label="Close history"
+              >
+                <X size={16} />
+              </button>
+            )}
           </div>
         </div>
+
+        {sessions.length > 0 && (
+          <div className="history-search-box">
+            <Search size={15} style={{ color: 'var(--text-faint)' }} />
+            <input
+              type="text"
+              className="history-search-input"
+              placeholder="Search conversations..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                style={{ background: 'none', border: 'none', color: 'var(--text-faint)', cursor: 'pointer' }}
+              >
+                <X size={13} />
+              </button>
+            )}
+          </div>
+        )}
 
         <div className="history-body">
           {sessions.length === 0 ? (
             <p className="history-empty">
-              Your past study sessions will appear here automatically.
+              No previous study chats yet. Start asking questions to build your history!
+            </p>
+          ) : filteredSessions.length === 0 ? (
+            <p className="history-empty">
+              No conversations matched "{searchQuery}".
             </p>
           ) : (
-            <div className="history-groups">
-              {grouped.map(([groupLabel, items]) => (
-                <section key={groupLabel} className="history-group" aria-label={groupLabel}>
-                  <h3 className="history-group-label">{groupLabel}</h3>
-                  <ul className="history-list">
-                    {items.map((session) => {
-                      const isActive = session.id === activeSessionId;
-                      return (
-                        <li key={session.id} className="history-row">
-                          <button
-                            type="button"
-                            className={`history-item-btn ${isActive ? 'is-active' : ''}`}
-                            aria-current={isActive ? 'true' : undefined}
-                            onClick={() => {
-                              setConfirmClearAll(false);
-                              onSelectSession(session.id);
-                            }}
-                          >
-                            <span className="history-item-title">{session.title}</span>
-                          </button>
-                          <button
-                            type="button"
-                            className="history-delete-btn"
-                            aria-label={`Delete "${session.title}"`}
-                            onClick={() => onDeleteSession(session.id)}
-                          >
-                            <svg aria-hidden="true" viewBox="0 0 16 16" fill="none" className="icon-xs">
-                              <path
-                                d="M4.5 4.5l7 7m0-7l-7 7"
-                                stroke="currentColor"
-                                strokeWidth="1.5"
-                                strokeLinecap="round"
-                              />
-                            </svg>
-                          </button>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                </section>
-              ))}
-            </div>
+            grouped.map(([groupLabel, items]) => (
+              <section key={groupLabel} aria-label={groupLabel}>
+                <h3 className="history-group-label">{groupLabel}</h3>
+                <ul className="history-list">
+                  {items.map((session) => {
+                    const isActive = session.id === activeSessionId;
+                    return (
+                      <li
+                        key={session.id}
+                        className={`history-item-row ${isActive ? 'is-active' : ''}`}
+                      >
+                        <button
+                          type="button"
+                          className="history-item-btn"
+                          aria-current={isActive ? 'true' : undefined}
+                          onClick={() => {
+                            setConfirmClearAll(false);
+                            onSelectSession(session.id);
+                          }}
+                        >
+                          <MessageSquare size={14} style={{ flexShrink: 0, opacity: 0.7 }} />
+                          <span>{session.title}</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="history-delete-btn"
+                          title={`Delete "${session.title}"`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onDeleteSession(session.id);
+                          }}
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </section>
+            ))
           )}
         </div>
 
         {sessions.length > 0 && (
           <div className="history-footer">
             {confirmClearAll ? (
-              <div className="history-confirm-row">
-                <span className="history-confirm-label">Clear all history?</span>
-                <div className="history-confirm-actions">
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
+                <span style={{ fontSize: '0.76rem', color: 'var(--accent-rose)', display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                  <AlertTriangle size={13} /> Delete all chat history?
+                </span>
+                <div style={{ display: 'flex', gap: '0.4rem' }}>
                   <button
                     type="button"
-                    className="history-confirm-btn danger"
+                    className="btn btn-ghost"
+                    style={{ flex: 1, padding: '0.35rem', fontSize: '0.75rem', borderColor: 'var(--error-border)', color: 'var(--accent-rose)' }}
                     onClick={() => {
                       setConfirmClearAll(false);
                       onClearAll();
                     }}
                   >
-                    Clear
+                    Yes, Clear All
                   </button>
                   <button
                     type="button"
-                    className="history-confirm-btn"
+                    className="btn btn-ghost"
+                    style={{ flex: 1, padding: '0.35rem', fontSize: '0.75rem' }}
                     onClick={() => setConfirmClearAll(false)}
                   >
                     Cancel
@@ -171,10 +220,10 @@ export default function HistoryDrawer({
             ) : (
               <button
                 type="button"
-                className="history-clear-all-btn"
+                className="history-clear-btn"
                 onClick={() => setConfirmClearAll(true)}
               >
-                Clear history
+                Clear all chats
               </button>
             )}
           </div>
@@ -183,4 +232,3 @@ export default function HistoryDrawer({
     </>
   );
 }
-
