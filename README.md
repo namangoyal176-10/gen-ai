@@ -1,5 +1,7 @@
 # AI PDF RAG Tutor
 
+> 🚀 **Live Demo**: [https://gen-ai-three-plum.vercel.app/](https://gen-ai-three-plum.vercel.app/)
+
 A document-grounded AI study tutor combining a **React + Vite** UI with a **Python + FastAPI** RAG pipeline (`PyPDF`, `SentenceTransformers`, `ChromaDB`, `CrossEncoder` reranking, and the `Google Gemini API`).
 
 ## Features
